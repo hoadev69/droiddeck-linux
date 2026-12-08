@@ -6,7 +6,6 @@ import android.net.LocalSocketAddress
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import com.droiddeck.launcher.runtime.LinuxRuntime
 import com.droiddeck.launcher.wayland.WaylandCompositor
 import java.io.File
 import java.io.IOException
@@ -298,7 +297,7 @@ private class SessionTextDelivery(private val appContext: Context) {
         }
     }
 
-    private fun endpoint(): File = File(LinuxRuntime.sessionRoot(appContext), "text-input.sock")
+    private fun endpoint(): File = File(File(appContext.filesDir, "session"), "text-input.sock")
 
     private fun lengthPrefix(size: Int): ByteArray {
         val flagged = if (size == 0) size else size or Int.MIN_VALUE

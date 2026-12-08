@@ -38,9 +38,6 @@ class AppFilesProvider : DocumentsProvider() {
             context.noBackupFilesDir,
             File(base, "shared_prefs"),
             context.getDatabasePath("x").parentFile!!,
-            File(context.filesDir, "stores"),
-            File(SessionPrefs.steamRoot(context, "arm64"), "config"),
-            File(SessionPrefs.steamRoot(context, "x86_64"), "config"),
         ).flatMap { listOf(it.absoluteFile.normalize().path, runCatching { it.canonicalPath }.getOrDefault(it.path)) }.distinct()
     }
 

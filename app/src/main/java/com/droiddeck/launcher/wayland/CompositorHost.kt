@@ -69,7 +69,8 @@ object CompositorHost {
         fpsLimit: Int,
         layerFpsLimit: Int = fpsLimit,
     ): Boolean {
-        WaylandCompositor.nativeSetClockControl(java.io.File(context.filesDir, "${com.droiddeck.launcher.runtime.LinuxRuntime.DIR}/tmp/.dd-clock").path)
+        val clockDir = java.io.File(context.noBackupFilesDir, "guest-runtime").apply { mkdirs() }
+        WaylandCompositor.nativeSetClockControl(java.io.File(clockDir, ".dd-clock").path)
         ownVsyncThread = SessionPrefs.vsyncThread(context)
         WaylandCompositor.nativeSetRenderOnCommit(SessionPrefs.renderOnCommit(context))
         blackFrameInsertion = SessionPrefs.blackFrameInsertion(context)
@@ -82,7 +83,6 @@ object CompositorHost {
             resumeVsync()
             return false
         }
-        com.droiddeck.launcher.gpu.TpUbwcHint.applyToProcess(context)
         WaylandCompositor.nativeStartWithSurface(
             surface, xdgRuntimeDir, driverPath, libraryName, nativeLibDir,
             SessionPrefs.displayDriverFromAuto(context),

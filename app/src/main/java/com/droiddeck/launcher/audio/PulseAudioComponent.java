@@ -152,8 +152,7 @@ public class PulseAudioComponent extends SessionPart {
 
     public PulseAudioComponent(Context context, String micFifoPath) {
         this.workingDir = new File(context.getFilesDir(), "pulseaudio");
-        this.deviceControls = com.droiddeck.launcher.runtime.DeviceControlsComponent.directory(
-                com.droiddeck.launcher.runtime.LinuxRuntime.rootDir(context));
+        this.deviceControls = new File(this.workingDir, "controls");
         this.micFifoPath = micFifoPath;
     }
 
@@ -237,7 +236,7 @@ public class PulseAudioComponent extends SessionPart {
         env.add("TMPDIR=" + workingDir);
         // The daemon closes every fd at start but this one; in a worker process it is the binder
         // fd whose closing Android takes for the process's death.
-        env.add("PULSE_PASSED_FD=" + com.droiddeck.launcher.runtime.GuestWorker.BINDER_FD_TOKEN);
+        env.add("PULSE_PASSED_FD=binder");
 
         String command = String.join(" ", HostProcess.dataExecutable(workingDir.getAbsolutePath() + "/libpulseaudio.so"))
                 + " --system=false --disable-shm=true --fail=false"
