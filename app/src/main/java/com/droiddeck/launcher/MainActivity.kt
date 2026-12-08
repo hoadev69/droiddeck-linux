@@ -1,9 +1,11 @@
 package com.droiddeck.launcher
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -46,12 +48,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.droiddeck.launcher.files.FileManagerActivity
+import com.droiddeck.launcher.files.InAppFilePicker
 import com.droiddeck.launcher.session.SessionPrefs
 import com.droiddeck.launcher.session.SessionService
 import com.droiddeck.launcher.session.SessionState
+import com.droiddeck.launcher.ui.ChrootSettingsScreen
 import com.droiddeck.launcher.ui.DroidDeckTheme
 
 class MainActivity : ComponentActivity() {
+    private var pickedRootfsPath by mutableStateOf<String?>(null)
+
+    private val pickRootfsLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            InAppFilePicker.pickedPath(result.data)?.let { pickedRootfsPath = it }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null && SessionPrefs.autoBootOnLaunch(this) && !SessionState.running) {
@@ -65,7 +79,29 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background,
                 ) {
                     if (showSettings) {
-                        SettingsPlaceholderScreen(onBack = { showSettings = false })
+                        ChrootSettingsScreen(
+                            onBack = { showSettings = false },
+                            onPickRootfsDir = {
+                                pickRootfsLauncher.launch(
+                                    InAppFilePicker.buildDirIntent(
+                                        this,
+                                        title = "Chọn thư mục Rootfs",
+                                        initialDir = "/data/local",
+                                    ),
+                                )
+                            },
+                            onPickRootfsImg = {
+                                pickRootfsLauncher.launch(
+                                    InAppFilePicker.buildIntent(
+                                        this,
+                                        extensions = listOf("img"),
+                                        title = "Chọn file ảnh Rootfs (.img)",
+                                    ),
+                                )
+                            },
+                            externalRootfsPath = pickedRootfsPath,
+                            onExternalPathConsumed = { pickedRootfsPath = null },
+                        )
                     } else {
                         DesktopHomeScreen(
                             onStartDesktop = { openDisplayAndStart() },
@@ -251,24 +287,5 @@ private fun DesktopHomeScreen(
             style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant,
         )
-    }
-}
-
-@Composable
-private fun SettingsPlaceholderScreen(onBack: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Cài đặt Chroot & Phần cứng", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Màn hình Settings chi tiết sẽ được hoàn thiện ở Giai đoạn 4.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(onClick = onBack) { Text("Quay lại") }
     }
 }
