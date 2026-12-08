@@ -15,6 +15,7 @@ import com.droiddeck.launcher.R
 import com.droiddeck.launcher.audio.DirectAudioRelayComponent
 import com.droiddeck.launcher.audio.PulseAudioComponent
 import com.droiddeck.launcher.core.SessionPart
+import com.droiddeck.launcher.runtime.ChrootContainerManager
 import java.io.File
 
 class SessionService : Service() {
@@ -56,7 +57,7 @@ class SessionService : Service() {
                 stopSelf()
             }
             ACTION_START, null -> {
-                startForeground(NOTIFICATION_ID, buildNotification("Đang khởi chạy Linux Desktop..."))
+                startForeground(NOTIFICATION_ID, buildNotification("Đang khởi chạy Linux Chroot..."))
                 startSession()
             }
         }
@@ -69,7 +70,7 @@ class SessionService : Service() {
             SessionState.starting = true
             SessionState.stopRequested = false
             SessionState.errorMessage = null
-            SessionState.statusMessage = "Đang chuẩn bị Display & Audio..."
+            SessionState.statusMessage = "Đang kiểm tra Root & khởi tạo Audio/Chroot..."
         }
         val runtimeDir = File(noBackupFilesDir, "runtime").apply { mkdirs() }
         SessionState.runtimeDir = runtimeDir
@@ -86,13 +87,36 @@ class SessionService : Service() {
                     relay.start()
                     SessionState.pulseSocketPath = pulseSocket.absolutePath
                 }
+
+                val termCmd = ChrootContainerManager.terminalCommand(this)
+                SessionTerminal.prepare(
+                    termCmd,
+                    emptyArray(),
+                    filesDir,
+                    1,
+                )
+
+                val launched = ChrootContainerManager.startContainer(this, runtimeDir) { code, output ->
+                    Log.i(TAG, "Chroot exited with code=$code")
+                    if (!SessionState.stopRequested && code != 0 && output.isNotEmpty()) {
+                        SessionState.errorMessage = "Chroot thoát (mã $code): ${output.lines().lastOrNull().orEmpty()}"
+                    }
+                    stopSession()
+                    stopSelf()
+                }
+                if (!launched) {
+                    stopSession()
+                    stopSelf()
+                    return@Thread
+                }
+
                 SessionState.running = true
                 SessionState.starting = false
-                SessionState.statusMessage = "Desktop sẵn sàng"
-                updateNotification("Linux Desktop đang chạy")
+                SessionState.statusMessage = "Desktop Chroot đang chạy"
+                updateNotification("Linux Desktop Chroot đang chạy")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to start session", e)
-                SessionState.errorMessage = e.message ?: "Lỗi khởi chạy session"
+                Log.e(TAG, "Failed to start chroot session", e)
+                SessionState.errorMessage = e.message ?: "Lỗi khởi chạy Chroot"
                 stopSession()
                 stopSelf()
             }
@@ -101,6 +125,9 @@ class SessionService : Service() {
 
     private fun stopSession() {
         SessionState.stopRequested = true
+        SessionTerminal.clear()
+        runCatching { ChrootContainerManager.stopContainer(this) }
+            .onFailure { Log.w(TAG, "chroot stop failed", it) }
         parts.asReversed().forEach { part ->
             runCatching { part.stop() }.onFailure { Log.w(TAG, "stop part failed", it) }
         }
