@@ -27,15 +27,23 @@ object RuntimeProvisioner {
     private const val TAG = "RuntimeProvisioner"
     private const val ROOTFS_CATALOG_URL =
         "https://raw.githubusercontent.com/Droid-Deck/DroidDeck-Components/main/linuxfs-ubuntu.json"
-    private const val KDE_TAG = "desktop-kde-r3"
-    private const val KDE_URL =
-        "https://github.com/Droid-Deck/DroidDeck-Components/releases/download/desktop-kde-r3/desktop-kde.tar.zst"
-    private const val KDE_SHA256 =
-        "8b7142fcec8d86143ae39fc14ffc86907d30d9a5b5a45f49cb1b55109d6fc4eb"
+    private const val FALLBACK_KDE_TAG = "ubuntu-r1-rc7-desktop"
+    private const val FALLBACK_KDE_URL =
+        "https://github.com/Droid-Deck/DroidDeck-Components/releases/download/ubuntu-r1-rc7/ubuntu-r1-rc7-desktop.tar.zst"
+    private const val FALLBACK_KDE_SHA256 =
+        "9bdfdb31ff85b271822b288ec51f938c2d81d9bf029b7ed8ce67f7e725eeff7c"
+    private const val FALLBACK_KDE_SIZE = 874608891L
     private const val L2S_PREFIX = ".l2s."
 
     private data class RootfsRelease(
         val version: String,
+        val url: String,
+        val sha256: String,
+        val size: Long,
+    )
+
+    private data class DesktopPack(
+        val tag: String,
         val url: String,
         val sha256: String,
         val size: Long,
@@ -46,9 +54,17 @@ object RuntimeProvisioner {
     fun isRootfsReady(rootfs: File): Boolean =
         File(rootfs, "usr/bin/env").exists() || File(rootfs, "bin/sh").exists()
 
+    private fun hasMismatchedArchKde(rootfs: File): Boolean {
+        val marker = File(rootfs, ".droiddeck-pkg-desktop-kde")
+        if (!marker.isFile) return false
+        val installed = runCatching { marker.readText().trim() }.getOrDefault("")
+        return installed.startsWith("desktop-kde-")
+    }
+
     fun isKdeDesktopReady(rootfs: File): Boolean =
-        File(rootfs, "usr/bin/kwin_wayland").exists() ||
-            File(rootfs, "usr/bin/startplasma-wayland").exists()
+        !hasMismatchedArchKde(rootfs) &&
+            (File(rootfs, "usr/bin/kwin_wayland").exists() ||
+                File(rootfs, "usr/bin/startplasma-wayland").exists())
 
     fun ensureRootfsAndDesktop(
         context: Context,
@@ -59,6 +75,11 @@ object RuntimeProvisioner {
     ): Result<Unit> {
         val token = Downloader.Cancellation(cancelled)
         try {
+            if (hasMismatchedArchKde(rootfs)) {
+                Log.w(TAG, "Detected incompatible Arch KDE pack in Ubuntu rootfs; resetting rootfs cleanly")
+                onProgress("Đang dọn dẹp gói KDE cũ không tương thích...", 0)
+                FileUtils.delete(rootfs)
+            }
             if (!isRootfsReady(rootfs)) {
                 installRootfs(context, rootfs, onProgress, token).getOrElse { return Result.failure(it) }
             }
@@ -144,33 +165,62 @@ object RuntimeProvisioner {
         return Result.success(Unit)
     }
 
+    private fun resolveDesktopPack(rootfs: File): DesktopPack {
+        val packFile = File(rootfs, "usr/share/droiddeck/desktop-pack.json")
+        if (packFile.isFile) {
+            runCatching {
+                val obj = JSONObject(packFile.readText())
+                val tag = obj.optString("tag", "").trim()
+                val url = obj.optString("url", "").trim()
+                val sha256 = obj.optString("sha256", "").trim()
+                val size = obj.optLong("size", -1L)
+                if (tag.isNotEmpty() && url.isNotEmpty() && sha256.length == 64) {
+                    return DesktopPack(tag = tag, url = url, sha256 = sha256, size = size)
+                }
+            }
+        }
+        return DesktopPack(
+            tag = FALLBACK_KDE_TAG,
+            url = FALLBACK_KDE_URL,
+            sha256 = FALLBACK_KDE_SHA256,
+            size = FALLBACK_KDE_SIZE,
+        )
+    }
+
     private fun installKdeDesktop(
         context: Context,
         rootfs: File,
         onProgress: (stage: String, percent: Int) -> Unit,
         cancelled: Downloader.Cancellation,
     ): Result<Unit> {
-        val archiveFile = File(context.cacheDir, "$KDE_TAG.tar.zst")
+        val pack = resolveDesktopPack(rootfs)
+        val archiveFile = File(context.cacheDir, "${pack.tag}.tar.zst")
+        com.droiddeck.launcher.session.SessionState.installSource = "Droid-Deck/DroidDeck-Components (${pack.tag})"
+        com.droiddeck.launcher.session.SessionState.installDownloadedBytes = 0L
+        com.droiddeck.launcher.session.SessionState.installTotalBytes = pack.size.coerceAtLeast(0L)
 
         Downloader.downloadFile(
-            url = KDE_URL,
+            url = pack.url,
             dest = archiveFile,
             resume = true,
-            expectedSha256 = KDE_SHA256,
+            expectedSha256 = pack.sha256,
             cancelled = cancelled,
         ) { downloaded, total ->
-            val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
-            onProgress("Downloading KDE desktop", pct)
+            val denom = if (total > 0L) total else pack.size
+            com.droiddeck.launcher.session.SessionState.installDownloadedBytes = downloaded
+            com.droiddeck.launcher.session.SessionState.installTotalBytes = denom
+            val pct = if (denom > 0L) ((downloaded * 100L) / denom).toInt().coerceIn(0, 100) else 0
+            onProgress("2/3 Đang tải KDE Plasma (${pack.tag})", pct)
         }.getOrElse { return Result.failure(it) }
 
         if (cancelled.isCancelled()) {
             return Result.failure(IOException("Provisioning cancelled"))
         }
 
-        extractTarZst(archiveFile, rootfs, "Extracting KDE desktop", onProgress, cancelled)
+        extractTarZst(archiveFile, rootfs, "2/3 Đang giải nén KDE Plasma...", onProgress, cancelled)
             .getOrElse { return Result.failure(it) }
 
-        FileUtils.writeString(File(rootfs, ".droiddeck-pkg-desktop-kde"), KDE_TAG)
+        FileUtils.writeString(File(rootfs, ".droiddeck-pkg-desktop-kde"), pack.tag)
         archiveFile.delete()
         return Result.success(Unit)
     }
