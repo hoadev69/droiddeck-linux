@@ -176,6 +176,11 @@ object ChrootContainerManager {
             chmod 0777 "${'$'}RUNTIME_DIR" 2>/dev/null || true
             chmod 0777 "${'$'}RUNTIME_DIR/${'$'}WAYLAND_NAME" 2>/dev/null || true
             if [ -n "${'$'}PULSE_DIR" ] && [ -d "${'$'}PULSE_DIR" ]; then
+                j=0
+                while [ ! -S "${'$'}PULSE_DIR/PS0" ] && [ "${'$'}j" -lt 40 ]; do
+                    sleep 0.1
+                    j=${'$'}((j + 1))
+                done
                 chmod 0777 "${'$'}PULSE_DIR" 2>/dev/null || true
                 chmod 0777 "${'$'}PULSE_DIR/PS0" 2>/dev/null || true
             fi
@@ -262,6 +267,11 @@ object ChrootContainerManager {
                 printf 'context.properties = {\n    module.rt = false\n}\n' > "${'$'}ROOTFS/etc/pipewire/${'$'}pw_conf.conf.d/droiddeck-rt.conf" 2>/dev/null || true
             done
 
+            if [ "${'$'}LINUX_USER" != "root" ]; then
+                grep -q "^aid_inet:" "${'$'}ROOTFS/etc/group" 2>/dev/null || echo "aid_inet:x:3003:${'$'}{LINUX_USER}" >> "${'$'}ROOTFS/etc/group"
+                grep -q "^aid_net_raw:" "${'$'}ROOTFS/etc/group" 2>/dev/null || echo "aid_net_raw:x:3004:${'$'}{LINUX_USER}" >> "${'$'}ROOTFS/etc/group"
+            fi
+
             GPU_FALLBACK=""
             ${if (turnip) """
             if [ ! -e /dev/kgsl-3d0 ]; then
@@ -276,9 +286,10 @@ object ChrootContainerManager {
             SU_BIN="/bin/su"
             [ -x "${'$'}ROOTFS/bin/su" ] || SU_BIN="/usr/bin/su"
 
-            GUEST_CMD="unset QT_QPA_PLATFORMTHEME; export $guestEnv XDG_RUNTIME_DIR=\"/tmp/xdg-runtime-${'$'}USER_UID\"; ${'$'}GPU_FALLBACK $deCmd"
+            GUEST_PREP="if command -v kwriteconfig6 >/dev/null 2>&1; then kwriteconfig6 --file kdeglobals --group KDE --key AnimationDurationFactor 0 2>/dev/null || true; fi"
+            GUEST_CMD="unset QT_QPA_PLATFORMTHEME; export $guestEnv XDG_RUNTIME_DIR=\"/tmp/xdg-runtime-${'$'}USER_UID\"; ${'$'}GPU_FALLBACK ${'$'}GUEST_PREP; $deCmd"
             if [ -x "${'$'}ROOTFS/usr/bin/setpriv" ] && [ "${'$'}LINUX_USER" != "root" ]; then
-                exec chroot "${'$'}ROOTFS" /usr/bin/setpriv --reuid="${'$'}USER_UID" --regid="${'$'}USER_GID" --clear-groups /bin/bash -c "${'$'}GUEST_CMD"
+                exec chroot "${'$'}ROOTFS" /usr/bin/setpriv --reuid="${'$'}USER_UID" --regid="${'$'}USER_GID" --groups "${'$'}USER_GID,3003,3004" /bin/bash -c "${'$'}GUEST_CMD"
             else
                 exec chroot "${'$'}ROOTFS" "${'$'}SU_BIN" - "${'$'}LINUX_USER" -c "${'$'}GUEST_CMD"
             fi
