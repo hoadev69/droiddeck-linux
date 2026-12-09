@@ -228,6 +228,7 @@ object RuntimeProvisioner {
                                             Files.deleteIfExists(file.toPath())
                                         }
                                         file.mkdirs()
+                                        applyMode(file, entry.mode or 0b111_101_101, isDir = true)
                                     }
 
                                     entry.isSymbolicLink -> {
@@ -258,7 +259,7 @@ object RuntimeProvisioner {
                                                 out.write(buffer, 0, n)
                                             }
                                         }
-                                        applyMode(file, entry.mode)
+                                        applyMode(file, entry.mode, isDir = false)
                                     }
                                 }
                             }
@@ -331,14 +332,13 @@ object RuntimeProvisioner {
             }
     }
 
-    private fun applyMode(file: File, mode: Int) {
-        if ((mode and 0b001_001_001) != 0) {
+    private fun applyMode(file: File, mode: Int, isDir: Boolean = false) {
+        val base = if (isDir) 0b111_101_101 else 0b110_100_100
+        val perm = (mode and 0x1FF) or base
+        if ((perm and 0b001_001_001) != 0) {
             file.setExecutable(true, false)
         }
-        val perm = mode and 0x1FF
-        if (perm != 0) {
-            FileUtils.chmod(file, perm)
-        }
+        FileUtils.chmod(file, perm)
     }
 
     private fun l2sLink(target: File, link: File, root: File): Boolean {

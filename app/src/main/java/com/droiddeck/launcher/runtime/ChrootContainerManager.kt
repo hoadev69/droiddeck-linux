@@ -184,8 +184,26 @@ object ChrootContainerManager {
                 is_mounted "${'$'}ROOTFS/tmp/droiddeck-pulse" || mount --bind "${'$'}PULSE_DIR" "${'$'}ROOTFS/tmp/droiddeck-pulse"
             fi
             if [ -n "${'$'}VULKAN_DIR" ] && [ -d "${'$'}VULKAN_DIR" ]; then
+                chmod -R a+rX "${'$'}VULKAN_DIR" 2>/dev/null || true
                 mkdir -p "${'$'}ROOTFS/usr/share/droiddeck-vulkan"
                 is_mounted "${'$'}ROOTFS/usr/share/droiddeck-vulkan" || mount --bind "${'$'}VULKAN_DIR" "${'$'}ROOTFS/usr/share/droiddeck-vulkan"
+            fi
+
+            if [ ! -f "${'$'}ROOTFS/.dd-chroot-perms-v1" ]; then
+                chmod 0755 "${'$'}ROOTFS" 2>/dev/null || true
+                chmod -R a+rX "${'$'}ROOTFS/usr" "${'$'}ROOTFS/lib" "${'$'}ROOTFS/etc" "${'$'}ROOTFS/bin" "${'$'}ROOTFS/sbin" "${'$'}ROOTFS/var" "${'$'}ROOTFS/opt" 2>/dev/null || true
+                chown -R 0:0 "${'$'}ROOTFS/usr" "${'$'}ROOTFS/lib" "${'$'}ROOTFS/etc" "${'$'}ROOTFS/bin" "${'$'}ROOTFS/sbin" "${'$'}ROOTFS/var" 2>/dev/null || true
+                touch "${'$'}ROOTFS/.dd-chroot-perms-v1" 2>/dev/null || true
+            fi
+
+            if [ ! -s "${'$'}ROOTFS/etc/resolv.conf" ]; then
+                rm -f "${'$'}ROOTFS/etc/resolv.conf" 2>/dev/null || true
+                printf 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n' > "${'$'}ROOTFS/etc/resolv.conf" 2>/dev/null || true
+                chmod 0644 "${'$'}ROOTFS/etc/resolv.conf" 2>/dev/null || true
+            fi
+            if ! grep -q "localhost" "${'$'}ROOTFS/etc/hosts" 2>/dev/null; then
+                printf '127.0.0.1 localhost\n::1 localhost\n' >> "${'$'}ROOTFS/etc/hosts" 2>/dev/null || true
+                chmod 0644 "${'$'}ROOTFS/etc/hosts" 2>/dev/null || true
             fi
 
             export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

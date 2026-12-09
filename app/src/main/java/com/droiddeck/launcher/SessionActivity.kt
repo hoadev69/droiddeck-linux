@@ -35,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -213,7 +214,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (event.scanCode > 0) {
+        if (!showTerminal && event.scanCode > 0) {
             WaylandCompositor.nativeSendKey(event.scanCode, 1)
             return true
         }
@@ -221,7 +222,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        if (event.scanCode > 0) {
+        if (!showTerminal && event.scanCode > 0) {
             WaylandCompositor.nativeSendKey(event.scanCode, 0)
             return true
         }
@@ -280,6 +281,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        WaylandCompositor.clearFirstFrameListener(firstFrameCallback)
         clipboard.stop()
         super.onDestroy()
     }
@@ -315,11 +317,19 @@ private fun DisplayOverlay(
             ) {
                 val err = SessionState.errorMessage
                 if (err != null) {
-                    Text(
-                        text = err,
-                        color = Color(0xFFFF8A80),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = err,
+                            color = Color(0xFFFF8A80),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        TextButton(onClick = onGoHome) {
+                            Text("Quay lại", color = Color.White)
+                        }
+                    }
                 } else if (SessionState.installing) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
