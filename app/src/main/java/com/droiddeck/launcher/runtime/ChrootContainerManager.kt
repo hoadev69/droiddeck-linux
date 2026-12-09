@@ -35,8 +35,9 @@ object ChrootContainerManager {
     private fun resolveDeCommand(context: Context): String = when (SessionPrefs.desktopEnv(context)) {
         SessionPrefs.DE_KDE ->
             "if command -v startplasma-wayland >/dev/null 2>&1; then " +
-                "if command -v dbus-run-session >/dev/null 2>&1; then exec dbus-run-session -- startplasma-wayland; else exec startplasma-wayland; fi; " +
-                "elif command -v kwin_wayland >/dev/null 2>&1; then exec kwin_wayland --xwayland; " +
+                "dbus-run-session -- startplasma-wayland || " +
+                "dbus-run-session -- kwin_wayland --xwayland --exit-with-session=\"plasmashell\"; " +
+                "elif command -v kwin_wayland >/dev/null 2>&1; then exec dbus-run-session -- kwin_wayland --xwayland --exit-with-session=\"plasmashell\"; " +
                 "else exec startxfce4; fi"
         SessionPrefs.DE_LXQT ->
             "if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi; " +
@@ -60,6 +61,11 @@ object ChrootContainerManager {
             "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "SHELL" to "/bin/bash",
             "TERM" to "xterm-256color",
+            "LANG" to "C.UTF-8",
+            "LC_ALL" to "C.UTF-8",
+            "TMPDIR" to "/tmp",
+            "TEMP" to "/tmp",
+            "TMP" to "/tmp",
             "XDG_RUNTIME_DIR" to "/tmp/droiddeck-runtime",
             "WAYLAND_DISPLAY" to SessionState.waylandDisplay,
             "DISPLAY" to ":0",
@@ -172,14 +178,15 @@ object ChrootContainerManager {
                 chmod 0777 "${'$'}PULSE_DIR/PS0" 2>/dev/null || true
             fi
 
-            mkdir -p "${'$'}ROOTFS/proc" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp/.X11-unix" "${'$'}ROOTFS/tmp/.ICE-unix"
-            chmod 1777 "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/.X11-unix" "${'$'}ROOTFS/tmp/.ICE-unix" 2>/dev/null || true
+            mkdir -p "${'$'}ROOTFS/proc" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/var/tmp" "${'$'}ROOTFS/var/lib/dbus" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp/.X11-unix" "${'$'}ROOTFS/tmp/.ICE-unix"
+            chmod 1777 "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/var/tmp" "${'$'}ROOTFS/tmp/.X11-unix" "${'$'}ROOTFS/tmp/.ICE-unix" 2>/dev/null || true
 
             is_mounted "${'$'}ROOTFS/proc" || mount -t proc proc "${'$'}ROOTFS/proc"
             is_mounted "${'$'}ROOTFS/sys" || mount -t sysfs sysfs "${'$'}ROOTFS/sys"
             is_mounted "${'$'}ROOTFS/dev" || mount --bind /dev "${'$'}ROOTFS/dev"
             is_mounted "${'$'}ROOTFS/dev/pts" || mount -t devpts -o gid=5,mode=620 devpts "${'$'}ROOTFS/dev/pts" 2>/dev/null || mount --bind /dev/pts "${'$'}ROOTFS/dev/pts"
             is_mounted "${'$'}ROOTFS/dev/shm" || mount -t tmpfs -o "size=${'$'}{SHM_MB}M,mode=1777" tmpfs "${'$'}ROOTFS/dev/shm"
+            chmod 1777 "${'$'}ROOTFS/dev/shm" 2>/dev/null || true
             is_mounted "${'$'}ROOTFS/tmp/droiddeck-runtime" || mount --bind "${'$'}RUNTIME_DIR" "${'$'}ROOTFS/tmp/droiddeck-runtime"
             if [ -n "${'$'}PULSE_DIR" ] && [ -d "${'$'}PULSE_DIR" ]; then
                 mkdir -p "${'$'}ROOTFS/tmp/droiddeck-pulse"
@@ -195,7 +202,17 @@ object ChrootContainerManager {
                 chmod 0755 "${'$'}ROOTFS" 2>/dev/null || true
                 chmod -R a+rX "${'$'}ROOTFS/usr" "${'$'}ROOTFS/lib" "${'$'}ROOTFS/etc" "${'$'}ROOTFS/bin" "${'$'}ROOTFS/sbin" "${'$'}ROOTFS/var" "${'$'}ROOTFS/opt" 2>/dev/null || true
                 chown -R 0:0 "${'$'}ROOTFS/usr" "${'$'}ROOTFS/lib" "${'$'}ROOTFS/etc" "${'$'}ROOTFS/bin" "${'$'}ROOTFS/sbin" "${'$'}ROOTFS/var" 2>/dev/null || true
+                chmod 1777 "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/var/tmp" 2>/dev/null || true
                 touch "${'$'}ROOTFS/.dd-chroot-perms-v1" 2>/dev/null || true
+            fi
+
+            if [ ! -s "${'$'}ROOTFS/etc/machine-id" ]; then
+                printf '11111111111111111111111111111111\n' > "${'$'}ROOTFS/etc/machine-id" 2>/dev/null || true
+                chmod 0644 "${'$'}ROOTFS/etc/machine-id" 2>/dev/null || true
+            fi
+            if [ ! -s "${'$'}ROOTFS/var/lib/dbus/machine-id" ]; then
+                cp -f "${'$'}ROOTFS/etc/machine-id" "${'$'}ROOTFS/var/lib/dbus/machine-id" 2>/dev/null || true
+                chmod 0644 "${'$'}ROOTFS/var/lib/dbus/machine-id" 2>/dev/null || true
             fi
 
             if [ ! -s "${'$'}ROOTFS/etc/resolv.conf" ]; then
