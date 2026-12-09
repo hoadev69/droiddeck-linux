@@ -92,6 +92,14 @@ class SessionService : Service() {
         }
         val runtimeDir = File(noBackupFilesDir, "runtime").apply { mkdirs() }
         SessionState.runtimeDir = runtimeDir
+        runCatching {
+            val keymap = File(runtimeDir, "keymap.xkb")
+            if (!keymap.exists()) {
+                assets.open("wayland/keymap.xkb").use { input ->
+                    keymap.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }.onFailure { Log.w(TAG, "keymap.xkb stage failed", it) }
 
         workerThread = Thread({
             try {
@@ -243,7 +251,7 @@ class SessionService : Service() {
         return builder
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_session)
             .setContentIntent(openIntent)
             .setOngoing(true)
             .build()

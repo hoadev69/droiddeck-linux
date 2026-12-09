@@ -75,6 +75,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             DroidDeckTheme(SessionPrefs.appTheme(this)) {
                 var showSettings by remember { mutableStateOf(false) }
+                var launchedDisplay by remember { mutableStateOf(false) }
+
+                androidx.compose.runtime.LaunchedEffect(SessionState.running) {
+                    if (SessionState.running && !launchedDisplay) {
+                        launchedDisplay = true
+                        startActivity(Intent(this@MainActivity, SessionActivity::class.java))
+                    } else if (!SessionState.running) {
+                        launchedDisplay = false
+                    }
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -118,10 +129,36 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openDisplayAndStart() {
-        SessionService.start(this)
-        startActivity(Intent(this, SessionActivity::class.java))
+        val rootfsFile = java.io.File(SessionPrefs.rootfsPath(this))
+        val isCustom = SessionPrefs.isCustomRootfs(this)
+        val isCustomImg = isCustom && rootfsFile.name.endsWith(".img", ignoreCase = true)
+        val missingOrEmpty = !rootfsFile.exists() ||
+            (rootfsFile.isDirectory && (rootfsFile.listFiles()?.isEmpty() != false))
+        val needRootfs = !isCustomImg && (!isCustom || missingOrEmpty) &&
+            (!com.droiddeck.launcher.runtime.RuntimeProvisioner.isRootfsReady(rootfsFile) ||
+                (SessionPrefs.desktopEnv(this) == SessionPrefs.DE_KDE &&
+                    !com.droiddeck.launcher.runtime.RuntimeProvisioner.isKdeDesktopReady(rootfsFile)))
+        val needTurnip = SessionPrefs.turnipZinkEnabled(this) &&
+            !com.droiddeck.launcher.runtime.TurnipProvisioner.isInstalled(this)
+
+        if (needRootfs || needTurnip) {
+            SessionState.installing = true
+            SessionState.installPercent = 0
+            SessionState.installStage = "Đang chuẩn bị tải Rootfs & Turnip..."
+            SessionState.installSource = "Droid-Deck/DroidDeck-Components & Drivers-CI"
+            SessionState.installDownloadedBytes = 0L
+            SessionState.installTotalBytes = 0L
+            SessionState.errorMessage = null
+            SessionService.start(this)
+        } else {
+            SessionService.start(this)
+            startActivity(Intent(this, SessionActivity::class.java))
+        }
     }
 }
+
+private fun formatMb(bytes: Long): String =
+    String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 
 @Composable
 private fun DesktopHomeScreen(
@@ -223,9 +260,19 @@ private fun DesktopHomeScreen(
             )
             if (SessionState.installing) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (SessionState.installSource.isNotEmpty()) {
+                        Text(
+                            text = "Nguồn tải: ${SessionState.installSource}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
                     val pctText = if (SessionState.installPercent in 0..100) " (${SessionState.installPercent}%)" else ""
+                    val sizeText = if (SessionState.installTotalBytes > 0L) {
+                        " — ${formatMb(SessionState.installDownloadedBytes)} / ${formatMb(SessionState.installTotalBytes)}"
+                    } else ""
                     Text(
-                        text = "${SessionState.installStage.ifEmpty { "Đang tải..." }}$pctText",
+                        text = "${SessionState.installStage.ifEmpty { "Đang tải..." }}$pctText$sizeText",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.primary,
                     )

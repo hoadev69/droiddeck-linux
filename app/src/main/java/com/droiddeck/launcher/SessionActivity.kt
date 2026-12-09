@@ -71,7 +71,6 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        hideSystemBars()
         textInput = SessionTextInput(this) { hasWindowFocus() }
         clipboard = SessionClipboard(this) { hasWindowFocus() }
         clipboard.start()
@@ -123,6 +122,7 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
             FrameLayout.LayoutParams.MATCH_PARENT,
         ))
         setContentView(root)
+        hideSystemBars()
     }
 
     private fun hideSystemBars() {

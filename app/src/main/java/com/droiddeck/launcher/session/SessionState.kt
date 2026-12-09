@@ -2,6 +2,7 @@ package com.droiddeck.launcher.session
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
@@ -12,6 +13,9 @@ object SessionState {
     var installing by mutableStateOf(false)
     var installPercent by mutableIntStateOf(-1)
     var installStage by mutableStateOf("")
+    var installSource by mutableStateOf("")
+    var installDownloadedBytes by mutableLongStateOf(0L)
+    var installTotalBytes by mutableLongStateOf(0L)
     @Volatile var stopRequested = false
     var firstFrameSeen by mutableStateOf(false)
     var statusMessage by mutableStateOf("")
@@ -32,6 +36,9 @@ object SessionState {
         installing = false
         installPercent = -1
         installStage = ""
+        installSource = ""
+        installDownloadedBytes = 0L
+        installTotalBytes = 0L
         stopRequested = false
         firstFrameSeen = false
         guestPid = -1

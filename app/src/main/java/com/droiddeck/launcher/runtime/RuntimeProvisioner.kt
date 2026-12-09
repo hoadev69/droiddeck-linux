@@ -78,7 +78,10 @@ object RuntimeProvisioner {
         onProgress: (stage: String, percent: Int) -> Unit,
         cancelled: Downloader.Cancellation,
     ): Result<Unit> {
-        onProgress("Fetching rootfs manifest", 0)
+        onProgress("1/3 Đang lấy thông tin Rootfs...", 0)
+        com.droiddeck.launcher.session.SessionState.installSource = "Droid-Deck/DroidDeck-Components (linuxfs-ubuntu)"
+        com.droiddeck.launcher.session.SessionState.installDownloadedBytes = 0L
+        com.droiddeck.launcher.session.SessionState.installTotalBytes = 0L
         val manifestJson = Downloader.downloadString(ROOTFS_CATALOG_URL, cancelled = cancelled)
             .getOrElse { return Result.failure(it) }
         val release = parseRootfsRelease(manifestJson)
@@ -95,8 +98,10 @@ object RuntimeProvisioner {
             cancelled = cancelled,
         ) { downloaded, total ->
             val denom = if (total > 0L) total else release.size
+            com.droiddeck.launcher.session.SessionState.installDownloadedBytes = downloaded
+            com.droiddeck.launcher.session.SessionState.installTotalBytes = denom
             val pct = if (denom > 0L) ((downloaded * 100L) / denom).toInt().coerceIn(0, 100) else 0
-            onProgress("Downloading rootfs", pct)
+            onProgress("1/3 Đang tải Linux Rootfs (${release.version})", pct)
         }.getOrElse { return Result.failure(it) }
 
         if (cancelled.isCancelled()) {

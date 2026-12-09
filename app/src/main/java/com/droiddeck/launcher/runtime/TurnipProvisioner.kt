@@ -74,6 +74,7 @@ object TurnipProvisioner {
             ?: return Result.failure(IOException("No matching DD-Turnip release asset with SHA-256 found"))
 
         val zipFile = File(context.cacheDir, asset.name)
+        com.droiddeck.launcher.session.SessionState.installSource = "Droid-Deck/Drivers-CI (${asset.name})"
         Downloader.downloadFile(
             url = asset.url,
             dest = zipFile,
@@ -82,8 +83,10 @@ object TurnipProvisioner {
             cancelled = token,
         ) { downloaded, total ->
             val denom = if (total > 0L) total else asset.size
+            com.droiddeck.launcher.session.SessionState.installDownloadedBytes = downloaded
+            com.droiddeck.launcher.session.SessionState.installTotalBytes = denom
             val pct = if (denom > 0L) ((downloaded * 100L) / denom).toInt().coerceIn(0, 100) else 0
-            onProgress("Downloading Turnip driver", pct)
+            onProgress("3/3 Đang tải Turnip GPU Driver", pct)
         }.getOrElse { return Result.failure(it) }
 
         if (token.isCancelled()) {
