@@ -16,6 +16,8 @@ import com.droiddeck.launcher.audio.DirectAudioRelayComponent
 import com.droiddeck.launcher.audio.PulseAudioComponent
 import com.droiddeck.launcher.core.SessionPart
 import com.droiddeck.launcher.runtime.ChrootContainerManager
+import com.droiddeck.launcher.runtime.RuntimeProvisioner
+import com.droiddeck.launcher.runtime.TurnipProvisioner
 import java.io.File
 
 class SessionService : Service() {
@@ -67,11 +69,25 @@ class SessionService : Service() {
     }
 
     private fun startSession() {
+        val rootfsFile = File(SessionPrefs.rootfsPath(this))
+        val isCustom = SessionPrefs.isCustomRootfs(this)
+        val isCustomImg = isCustom && rootfsFile.name.endsWith(".img", ignoreCase = true)
+        val missingOrEmpty = !rootfsFile.exists() ||
+            (rootfsFile.isDirectory && (rootfsFile.listFiles()?.isEmpty() != false))
+        val installKde = SessionPrefs.desktopEnv(this) == SessionPrefs.DE_KDE
+        val needRootfs = !isCustomImg && (!isCustom || missingOrEmpty)
+        val needTurnip = SessionPrefs.turnipZinkEnabled(this) && !TurnipProvisioner.isInstalled(this)
+
         synchronized(SessionState.startLock) {
             if (SessionState.running || SessionState.starting) return
             SessionState.starting = true
             SessionState.stopRequested = false
             SessionState.errorMessage = null
+            if (needRootfs || needTurnip) {
+                SessionState.installing = true
+                SessionState.installPercent = 0
+                SessionState.installStage = "Đang kiểm tra môi trường Linux..."
+            }
             SessionState.statusMessage = "Đang kiểm tra Root & khởi tạo Audio/Chroot..."
         }
         val runtimeDir = File(noBackupFilesDir, "runtime").apply { mkdirs() }
@@ -79,6 +95,56 @@ class SessionService : Service() {
 
         workerThread = Thread({
             try {
+                if (needRootfs || needTurnip) {
+                    var lastNotifyStage = ""
+                    var lastNotifyPct = -10
+                    val onProgress: (String, Int) -> Unit = { stage, percent ->
+                        SessionState.installStage = stage
+                        SessionState.installPercent = percent
+                        val text = if (percent in 0..100) "$stage ($percent%)" else stage
+                        SessionState.statusMessage = text
+                        if (stage != lastNotifyStage || percent == 100 || percent - lastNotifyPct >= 5) {
+                            lastNotifyStage = stage
+                            lastNotifyPct = percent
+                            updateNotification(text)
+                        }
+                    }
+
+                    if (needRootfs) {
+                        RuntimeProvisioner.ensureRootfsAndDesktop(
+                            context = this,
+                            rootfs = rootfsFile,
+                            installKde = installKde,
+                            onProgress = onProgress,
+                            cancelled = { SessionState.stopRequested },
+                        ).onFailure { err ->
+                            Log.e(TAG, "Rootfs provisioning failed", err)
+                            SessionState.errorMessage = err.message ?: "Lỗi tải hoặc cài đặt Rootfs"
+                            stopSession()
+                            stopSelf()
+                            return@Thread
+                        }
+                    }
+
+                    if (needTurnip) {
+                        TurnipProvisioner.ensureTurnip(
+                            context = this,
+                            onProgress = onProgress,
+                            cancelled = { SessionState.stopRequested },
+                        ).onFailure { err ->
+                            Log.e(TAG, "Turnip provisioning failed", err)
+                            SessionState.errorMessage = err.message ?: "Lỗi tải hoặc cài đặt Turnip driver"
+                            stopSession()
+                            stopSelf()
+                            return@Thread
+                        }
+                    }
+
+                    SessionState.installing = false
+                    SessionState.installPercent = -1
+                    SessionState.installStage = ""
+                }
+
                 var pulseDir: File? = null
                 if (SessionPrefs.audioUnixSocketEnabled(this)) {
                     val pa = PulseAudioComponent(this)

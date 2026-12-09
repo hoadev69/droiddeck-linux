@@ -9,6 +9,9 @@ import java.io.File
 object SessionState {
     var running by mutableStateOf(false)
     var starting by mutableStateOf(false)
+    var installing by mutableStateOf(false)
+    var installPercent by mutableIntStateOf(-1)
+    var installStage by mutableStateOf("")
     @Volatile var stopRequested = false
     var firstFrameSeen by mutableStateOf(false)
     var statusMessage by mutableStateOf("")
@@ -26,6 +29,9 @@ object SessionState {
     fun reset() {
         running = false
         starting = false
+        installing = false
+        installPercent = -1
+        installStage = ""
         stopRequested = false
         firstFrameSeen = false
         guestPid = -1

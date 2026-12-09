@@ -16,10 +16,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -28,6 +32,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,6 +94,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         val overlay = ComposeView(this).apply {
             setContent {
                 DroidDeckTheme(SessionPrefs.appTheme(this@SessionActivity)) {
+                    androidx.compose.runtime.LaunchedEffect(SessionState.installing) {
+                        if (!SessionState.installing) {
+                            activeSurface?.let { startOrAttachCompositor(it) }
+                        }
+                    }
                     DisplayOverlay(
                         showTerminal = showTerminal,
                         onToggleTerminal = { showTerminal = !showTerminal },
@@ -131,25 +141,33 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        activeSurface = holder.surface
+    private fun startOrAttachCompositor(surface: android.view.Surface) {
+        if (SessionState.installing) return
         val runtimeDir = SessionState.runtimeDir ?: File(noBackupFilesDir, "runtime").apply { mkdirs() }
         val w = surfaceView.width.takeIf { it > 0 } ?: SessionState.outputWidth
         val h = surfaceView.height.takeIf { it > 0 } ?: SessionState.outputHeight
         SessionState.outputWidth = w
         SessionState.outputHeight = h
+        val useTurnip = SessionPrefs.turnipZinkEnabled(this) && com.droiddeck.launcher.runtime.TurnipProvisioner.isInstalled(this)
+        val driverPath = if (useTurnip) com.droiddeck.launcher.runtime.TurnipProvisioner.androidDriverPath(this) else null
+        val libraryName = if (useTurnip) com.droiddeck.launcher.runtime.TurnipProvisioner.androidLibraryName(this) else null
         CompositorHost.startOrAttach(
             context = this,
-            surface = holder.surface,
+            surface = surface,
             xdgRuntimeDir = runtimeDir.absolutePath,
-            driverPath = null,
-            libraryName = null,
+            driverPath = driverPath,
+            libraryName = libraryName,
             nativeLibDir = applicationInfo.nativeLibraryDir,
             outputWidth = w,
             outputHeight = h,
             refreshHz = SessionState.refreshHz,
             fpsLimit = SessionPrefs.fpsLimit(this),
         )
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        activeSurface = holder.surface
+        startOrAttachCompositor(holder.surface)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -292,11 +310,33 @@ private fun DisplayOverlay(
                     .background(Color.Black.copy(alpha = 0.78f))
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
-                Text(
-                    text = SessionState.statusMessage.ifEmpty { "Đang kết nối hiển thị Wayland/X11..." },
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                if (SessionState.installing) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val pctText = if (SessionState.installPercent in 0..100) " (${SessionState.installPercent}%)" else ""
+                        Text(
+                            text = "${SessionState.installStage.ifEmpty { "Đang tải và cài đặt..." }}$pctText",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (SessionState.installPercent in 0..100) {
+                            LinearProgressIndicator(
+                                progress = { SessionState.installPercent / 100f },
+                                modifier = Modifier.width(260.dp),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.width(260.dp))
+                        }
+                    }
+                } else {
+                    Text(
+                        text = SessionState.statusMessage.ifEmpty { "Đang kết nối hiển thị Wayland/X11..." },
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
         Row(

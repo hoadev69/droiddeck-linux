@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.droiddeck.launcher.runtime.ChrootContainerManager
 import com.droiddeck.launcher.runtime.RootShellExecutor
+import com.droiddeck.launcher.runtime.TurnipProvisioner
 import com.droiddeck.launcher.session.SessionPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -172,6 +173,16 @@ fun ChrootSettingsScreen(
                         Text("Chọn file .img")
                     }
                 }
+                OutlinedButton(
+                    onClick = {
+                        SessionPrefs.clearCustomRootfs(context)
+                        rootfsPath = SessionPrefs.rootfsPath(context)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("Khôi phục mặc định (Tự động tải)")
+                }
 
                 OutlinedTextField(
                     value = linuxUser,
@@ -190,6 +201,7 @@ fun ChrootSettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 val deOptions = listOf(
+                    SessionPrefs.DE_KDE to "KDE Plasma (Tự động tải)",
                     SessionPrefs.DE_XFCE4 to "XFCE4 (Khuyên dùng, nhẹ & ổn định)",
                     SessionPrefs.DE_LXQT to "LXQt (Siêu nhẹ)",
                     SessionPrefs.DE_CUSTOM to "Custom Command",
@@ -309,6 +321,16 @@ fun ChrootSettingsScreen(
                     onCheckedChange = {
                         turnipZink = it
                         SessionPrefs.setTurnipZinkEnabled(context, it)
+                    },
+                )
+                val turnipInstalled = remember(turnipZink) { TurnipProvisioner.isInstalled(context) }
+                val turnipLib = remember(turnipInstalled) { TurnipProvisioner.androidLibraryName(context) }
+                StatusBanner(
+                    ok = turnipInstalled,
+                    text = if (turnipInstalled) {
+                        "Turnip Driver: Đã cài đặt (${turnipLib ?: "vulkan"})"
+                    } else {
+                        "Turnip Driver: Chưa cài đặt (tự động tải khi khởi chạy)"
                     },
                 )
 

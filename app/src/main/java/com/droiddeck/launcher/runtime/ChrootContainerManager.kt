@@ -33,6 +33,8 @@ object ChrootContainerManager {
         File(context.noBackupFilesDir, "chroot-runtime").apply { mkdirs() }
 
     private fun resolveDeCommand(context: Context): String = when (SessionPrefs.desktopEnv(context)) {
+        SessionPrefs.DE_KDE ->
+            "if command -v startplasma-wayland >/dev/null 2>&1; then exec dbus-run-session startplasma-wayland; elif command -v kwin_wayland >/dev/null 2>&1; then exec kwin_wayland --xwayland; else exec startxfce4; fi"
         SessionPrefs.DE_LXQT -> "if command -v dbus-launch >/dev/null 2>&1; then exec dbus-launch --exit-with-session startlxqt; else exec startlxqt; fi"
         SessionPrefs.DE_CUSTOM -> SessionPrefs.customDeCommand(context)
         else -> "if command -v dbus-launch >/dev/null 2>&1; then exec dbus-launch --exit-with-session startxfce4; else exec startxfce4; fi"
@@ -59,6 +61,11 @@ object ChrootContainerManager {
             env["GALLIUM_DRIVER"] = "zink"
             env["MESA_GL_VERSION_OVERRIDE"] = "4.6"
             env["MESA_GLSL_VERSION_OVERRIDE"] = "460"
+            if (TurnipProvisioner.isInstalled(context) &&
+                File(TurnipProvisioner.linuxVulkanDir(context), "icd.json").isFile
+            ) {
+                env["VK_ICD_FILENAMES"] = "/usr/share/droiddeck-vulkan/icd.json"
+            }
         }
         if (!SessionPrefs.mitShmEnabled(context)) {
             env["QT_X11_NO_MITSHM"] = "1"
@@ -78,6 +85,11 @@ object ChrootContainerManager {
         val deCmd = resolveDeCommand(context)
         val guestEnv = buildGuestEnvironment(context)
         val turnip = SessionPrefs.turnipZinkEnabled(context)
+        val vulkanDir = if (turnip && TurnipProvisioner.isInstalled(context)) {
+            TurnipProvisioner.linuxVulkanDir(context).absolutePath
+        } else {
+            ""
+        }
         val waylandName = SessionState.waylandDisplay
 
         val script = File(workDir(context), "chroot-start.sh")
@@ -88,6 +100,7 @@ object ChrootContainerManager {
             TARGET=${shellQuote(configuredPath)}
             RUNTIME_DIR=${shellQuote(runtimeDir.absolutePath)}
             PULSE_DIR=${shellQuote(pulseDir?.absolutePath ?: "")}
+            VULKAN_DIR=${shellQuote(vulkanDir)}
             IMG_MNT=${shellQuote(IMG_MOUNT_DIR)}
             SHM_MB=$shmMb
             LINUX_USER=${shellQuote(user)}
@@ -139,6 +152,14 @@ object ChrootContainerManager {
                 mkdir -p "${'$'}ROOTFS/tmp/droiddeck-pulse"
                 is_mounted "${'$'}ROOTFS/tmp/droiddeck-pulse" || mount --bind "${'$'}PULSE_DIR" "${'$'}ROOTFS/tmp/droiddeck-pulse"
             fi
+            if [ -n "${'$'}VULKAN_DIR" ] && [ -d "${'$'}VULKAN_DIR" ]; then
+                mkdir -p "${'$'}ROOTFS/usr/share/droiddeck-vulkan"
+                is_mounted "${'$'}ROOTFS/usr/share/droiddeck-vulkan" || mount --bind "${'$'}VULKAN_DIR" "${'$'}ROOTFS/usr/share/droiddeck-vulkan"
+            fi
+
+            if [ "${'$'}LINUX_USER" != "root" ] && [ -f "${'$'}ROOTFS/etc/passwd" ] && ! grep -q "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd"; then
+                chroot "${'$'}ROOTFS" useradd -m -s /bin/bash "${'$'}LINUX_USER" 2>/dev/null || true
+            fi
 
             SU_BIN="/bin/su"
             [ -x "${'$'}ROOTFS/bin/su" ] || SU_BIN="/usr/bin/su"
@@ -176,7 +197,7 @@ object ChrootContainerManager {
                 fi
             done
 
-            for mp in "${'$'}ROOTFS/tmp/droiddeck-pulse" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/proc"; do
+            for mp in "${'$'}ROOTFS/usr/share/droiddeck-vulkan" "${'$'}ROOTFS/tmp/droiddeck-pulse" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/proc"; do
                 if grep -qF " ${'$'}mp " /proc/mounts 2>/dev/null; then
                     umount -lf "${'$'}mp" 2>/dev/null || true
                 fi

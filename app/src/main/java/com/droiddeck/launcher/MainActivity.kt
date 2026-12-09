@@ -33,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -207,6 +208,7 @@ private fun DesktopHomeScreen(
                 Text(
                     text = when {
                         running -> "Desktop đang chạy"
+                        SessionState.installing -> "Đang tải & cài đặt Linux..."
                         starting -> "Đang khởi động Chroot..."
                         else -> "Chroot đang dừng"
                     },
@@ -219,7 +221,24 @@ private fun DesktopHomeScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
             )
-            if (SessionState.statusMessage.isNotEmpty()) {
+            if (SessionState.installing) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val pctText = if (SessionState.installPercent in 0..100) " (${SessionState.installPercent}%)" else ""
+                    Text(
+                        text = "${SessionState.installStage.ifEmpty { "Đang tải..." }}$pctText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.primary,
+                    )
+                    if (SessionState.installPercent in 0..100) {
+                        LinearProgressIndicator(
+                            progress = { SessionState.installPercent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            } else if (SessionState.statusMessage.isNotEmpty()) {
                 Text(
                     text = SessionState.statusMessage,
                     style = MaterialTheme.typography.bodySmall,

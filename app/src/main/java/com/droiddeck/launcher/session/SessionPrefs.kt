@@ -6,13 +6,14 @@ import android.content.SharedPreferences
 object SessionPrefs {
     private const val PREFS_NAME = "droiddeck_chroot_prefs"
 
+    const val DE_KDE = "kde"
     const val DE_XFCE4 = "xfce4"
     const val DE_LXQT = "lxqt"
     const val DE_CUSTOM = "custom"
 
     const val DEFAULT_ROOTFS_PATH = "/data/local/linux-desktop"
     const val DEFAULT_LINUX_USER = "user"
-    const val DEFAULT_DE = DE_XFCE4
+    const val DEFAULT_DE = DE_KDE
     const val DEFAULT_CUSTOM_DE_CMD = "startxfce4"
     const val DEFAULT_SHM_MB = 1024
 
@@ -46,12 +47,30 @@ object SessionPrefs {
         prefs(context).edit().putInt("resWidth", w).putInt("resHeight", h).apply()
 
     // --- Chroot Container ---
-    fun rootfsPath(context: Context): String =
-        prefs(context).getString("rootfsPath", DEFAULT_ROOTFS_PATH)?.trim()?.ifEmpty { DEFAULT_ROOTFS_PATH }
-            ?: DEFAULT_ROOTFS_PATH
+    fun isCustomRootfs(context: Context): Boolean =
+        !prefs(context).getString("rootfsPath", null)?.trim().isNullOrEmpty()
 
-    fun setRootfsPath(context: Context, path: String) =
-        prefs(context).edit().putString("rootfsPath", path.trim().ifEmpty { DEFAULT_ROOTFS_PATH }).apply()
+    fun clearCustomRootfs(context: Context) {
+        prefs(context).edit().remove("rootfsPath").apply()
+    }
+
+    fun rootfsPath(context: Context): String {
+        val custom = prefs(context).getString("rootfsPath", null)?.trim()
+        return if (custom.isNullOrEmpty()) {
+            com.droiddeck.launcher.runtime.RuntimeProvisioner.defaultRootfsDir(context).absolutePath
+        } else {
+            custom
+        }
+    }
+
+    fun setRootfsPath(context: Context, path: String) {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty() || trimmed == com.droiddeck.launcher.runtime.RuntimeProvisioner.defaultRootfsDir(context).absolutePath) {
+            clearCustomRootfs(context)
+        } else {
+            prefs(context).edit().putString("rootfsPath", trimmed).apply()
+        }
+    }
 
     fun linuxUser(context: Context): String =
         prefs(context).getString("linuxUser", DEFAULT_LINUX_USER)?.trim()?.ifEmpty { DEFAULT_LINUX_USER }
