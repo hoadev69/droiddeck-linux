@@ -97,7 +97,7 @@ object SessionPrefs {
         prefs(context).edit().putBoolean("autoBootOnLaunch", on).apply()
 
     // --- Hardware & Graphics Optimization ---
-    fun turnipZinkEnabled(context: Context): Boolean = prefs(context).getBoolean("turnipZinkEnabled", true)
+    fun turnipZinkEnabled(context: Context): Boolean = prefs(context).getBoolean("turnipZinkEnabled", false)
     fun setTurnipZinkEnabled(context: Context, on: Boolean) =
         prefs(context).edit().putBoolean("turnipZinkEnabled", on).apply()
 

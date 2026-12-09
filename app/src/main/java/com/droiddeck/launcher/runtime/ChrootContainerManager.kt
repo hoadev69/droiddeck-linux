@@ -76,7 +76,9 @@ object ChrootContainerManager {
             env["GDK_BACKEND"] = "wayland,x11"
             env["SDL_VIDEODRIVER"] = "wayland,x11"
             env["KWIN_USE_OVERLAYS"] = "0"
+            env["QT_FORCE_STDERR_LOGGING"] = "1"
             env["QTWEBENGINE_DISABLE_SANDBOX"] = "1"
+            env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
         }
         if (SessionPrefs.audioUnixSocketEnabled(context)) {
             env["PULSE_SERVER"] = "unix:/tmp/droiddeck-pulse/PS0"
@@ -228,15 +230,32 @@ object ChrootContainerManager {
                 USER_UID=${'$'}{USER_UID:-1000}
                 USER_GID=${'$'}{USER_GID:-1000}
             fi
-            mkdir -p "${'$'}ROOTFS${'$'}USER_HOME"
+            mkdir -p "${'$'}ROOTFS${'$'}USER_HOME" "${'$'}ROOTFS/run/dbus" "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID"
+            chmod 0700 "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID" 2>/dev/null || true
+            ln -sf "/tmp/droiddeck-runtime/${'$'}WAYLAND_NAME" "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID/${'$'}WAYLAND_NAME"
             if [ "${'$'}LINUX_USER" != "root" ]; then
-                chroot "${'$'}ROOTFS" chown -R "${'$'}USER_UID:${'$'}USER_GID" "${'$'}USER_HOME" 2>/dev/null || true
+                chroot "${'$'}ROOTFS" chown -R "${'$'}USER_UID:${'$'}USER_GID" "${'$'}USER_HOME" "/tmp/xdg-runtime-${'$'}USER_UID" 2>/dev/null || true
             fi
+            for pw_conf in client client-rt; do
+                mkdir -p "${'$'}ROOTFS/etc/pipewire/${'$'}pw_conf.conf.d" 2>/dev/null || true
+                printf 'context.properties = {\n    module.rt = false\n}\n' > "${'$'}ROOTFS/etc/pipewire/${'$'}pw_conf.conf.d/droiddeck-rt.conf" 2>/dev/null || true
+            done
+
+            GPU_FALLBACK=""
+            ${if (turnip) """
+            if [ ! -e /dev/kgsl-3d0 ]; then
+                GPU_FALLBACK="unset MESA_LOADER_DRIVER_OVERRIDE LIBGL_KOPPER_DRI2 MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE VK_ICD_FILENAMES; export KWIN_COMPOSE=Q QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe;"
+            else
+                for node in /dev/dri/renderD0 /dev/dri/renderD307 /dev/dri/renderD*; do
+                    if [ -c "${'$'}node" ]; then GPU_FALLBACK="export KWIN_RENDER_NODES=${'$'}node;"; break; fi
+                done
+            fi
+            """.trimIndent() else ""}
 
             SU_BIN="/bin/su"
             [ -x "${'$'}ROOTFS/bin/su" ] || SU_BIN="/usr/bin/su"
 
-            GUEST_CMD="export $guestEnv; $deCmd"
+            GUEST_CMD="unset QT_QPA_PLATFORMTHEME; export $guestEnv XDG_RUNTIME_DIR=\"/tmp/xdg-runtime-${'$'}USER_UID\"; ${'$'}GPU_FALLBACK $deCmd"
             if [ -x "${'$'}ROOTFS/usr/bin/setpriv" ] && [ "${'$'}LINUX_USER" != "root" ]; then
                 exec chroot "${'$'}ROOTFS" /usr/bin/setpriv --reuid="${'$'}USER_UID" --regid="${'$'}USER_GID" --clear-groups /bin/bash -c "${'$'}GUEST_CMD"
             else
