@@ -188,19 +188,42 @@ object ChrootContainerManager {
                 is_mounted "${'$'}ROOTFS/usr/share/droiddeck-vulkan" || mount --bind "${'$'}VULKAN_DIR" "${'$'}ROOTFS/usr/share/droiddeck-vulkan"
             fi
 
-            if [ "${'$'}LINUX_USER" != "root" ] && ! grep -q "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd" 2>/dev/null; then
-                chroot "${'$'}ROOTFS" useradd -m -s /bin/bash "${'$'}LINUX_USER" 2>/dev/null || true
+            export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            if [ "${'$'}LINUX_USER" != "root" ]; then
+                if ! grep -q "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd" 2>/dev/null; then
+                    chroot "${'$'}ROOTFS" /usr/sbin/useradd -m -s /bin/bash -U "${'$'}LINUX_USER" 2>/dev/null || \
+                        chroot "${'$'}ROOTFS" /usr/sbin/adduser --disabled-password --gecos "" "${'$'}LINUX_USER" 2>/dev/null || true
+                fi
+                if ! grep -q "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd" 2>/dev/null; then
+                    echo "${'$'}{LINUX_USER}:x:1000:1000::${'$'}{USER_HOME}:/bin/bash" >> "${'$'}ROOTFS/etc/passwd"
+                    echo "${'$'}{LINUX_USER}:x:1000:" >> "${'$'}ROOTFS/etc/group"
+                fi
+                if [ -f "${'$'}ROOTFS/etc/shadow" ] && ! grep -q "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/shadow" 2>/dev/null; then
+                    echo "${'$'}{LINUX_USER}:*:19000:0:99999:7:::" >> "${'$'}ROOTFS/etc/shadow"
+                fi
+            fi
+            USER_UID=0
+            USER_GID=0
+            if [ "${'$'}LINUX_USER" != "root" ]; then
+                USER_UID=${'$'}(grep "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd" | head -n1 | cut -d: -f3)
+                USER_GID=${'$'}(grep "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd" | head -n1 | cut -d: -f4)
+                USER_UID=${'$'}{USER_UID:-1000}
+                USER_GID=${'$'}{USER_GID:-1000}
             fi
             mkdir -p "${'$'}ROOTFS${'$'}USER_HOME"
             if [ "${'$'}LINUX_USER" != "root" ]; then
-                chroot "${'$'}ROOTFS" chown -R "${'$'}LINUX_USER:${'$'}LINUX_USER" "${'$'}USER_HOME" 2>/dev/null || true
+                chroot "${'$'}ROOTFS" chown -R "${'$'}USER_UID:${'$'}USER_GID" "${'$'}USER_HOME" 2>/dev/null || true
             fi
 
             SU_BIN="/bin/su"
             [ -x "${'$'}ROOTFS/bin/su" ] || SU_BIN="/usr/bin/su"
 
             GUEST_CMD="export $guestEnv; $deCmd"
-            exec chroot "${'$'}ROOTFS" "${'$'}SU_BIN" - "${'$'}LINUX_USER" -c "${'$'}GUEST_CMD"
+            if [ -x "${'$'}ROOTFS/usr/bin/setpriv" ] && [ "${'$'}LINUX_USER" != "root" ]; then
+                exec chroot "${'$'}ROOTFS" /usr/bin/setpriv --reuid="${'$'}USER_UID" --regid="${'$'}USER_GID" --clear-groups /bin/bash -c "${'$'}GUEST_CMD"
+            else
+                exec chroot "${'$'}ROOTFS" "${'$'}SU_BIN" - "${'$'}LINUX_USER" -c "${'$'}GUEST_CMD"
+            fi
             """.trimIndent() + "\n",
         )
         script.setExecutable(true, false)
