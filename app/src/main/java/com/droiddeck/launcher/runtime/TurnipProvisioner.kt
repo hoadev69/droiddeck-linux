@@ -144,6 +144,22 @@ object TurnipProvisioner {
                 extractFallback(zip, androidDir, linuxDir)
             }
         }
+        ensureLinuxIcdJson(linuxDir)
+    }
+
+    private fun ensureLinuxIcdJson(linuxDir: File) {
+        val icdFile = File(linuxDir, "icd.json")
+        if (icdFile.isFile) return
+        val soFile = linuxDir.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".so") } ?: return
+        val icd = JSONObject()
+            .put("file_format_version", "1.0.0")
+            .put(
+                "ICD",
+                JSONObject()
+                    .put("library_path", "/usr/share/droiddeck-vulkan/${soFile.name}")
+                    .put("api_version", "1.3.0"),
+            )
+        icdFile.writeText(icd.toString(2))
     }
 
     private fun parseManifestPaths(zip: ZipFile, entry: ZipEntry): Pair<String, String>? {
