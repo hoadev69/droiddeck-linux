@@ -36,8 +36,8 @@ object ChrootContainerManager {
         SessionPrefs.DE_KDE ->
             "if command -v startplasma-wayland >/dev/null 2>&1; then " +
                 "dbus-run-session -- startplasma-wayland || " +
-                "dbus-run-session -- kwin_wayland --xwayland --exit-with-session=\"plasmashell\"; " +
-                "elif command -v kwin_wayland >/dev/null 2>&1; then exec dbus-run-session -- kwin_wayland --xwayland --exit-with-session=\"plasmashell\"; " +
+                "dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\"; " +
+                "elif command -v kwin_wayland >/dev/null 2>&1; then exec dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\"; " +
                 "else exec startxfce4; fi"
         SessionPrefs.DE_LXQT ->
             "if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi; " +
@@ -82,7 +82,9 @@ object ChrootContainerManager {
             env["GDK_BACKEND"] = "wayland,x11"
             env["SDL_VIDEODRIVER"] = "wayland,x11"
             env["KWIN_USE_OVERLAYS"] = "0"
+            env["DROIDDECK_NESTED_SCALE"] = "1"
             env["QT_FORCE_STDERR_LOGGING"] = "1"
+            env["QT_LOGGING_RULES"] = "kwin_*.debug=true"
             env["QTWEBENGINE_DISABLE_SANDBOX"] = "1"
             env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
         }
@@ -249,7 +251,9 @@ object ChrootContainerManager {
             fi
             mkdir -p "${'$'}ROOTFS${'$'}USER_HOME" "${'$'}ROOTFS/run/dbus" "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID"
             chmod 0700 "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID" 2>/dev/null || true
+            rm -f "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID/wayland-1" "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID/wayland-1.lock" 2>/dev/null || true
             ln -sf "/tmp/droiddeck-runtime/${'$'}WAYLAND_NAME" "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID/${'$'}WAYLAND_NAME"
+            : > "${'$'}ROOTFS/tmp/xdg-runtime-${'$'}USER_UID/${'$'}WAYLAND_NAME.lock" 2>/dev/null || true
             if [ "${'$'}LINUX_USER" != "root" ]; then
                 chroot "${'$'}ROOTFS" chown -R "${'$'}USER_UID:${'$'}USER_GID" "${'$'}USER_HOME" "/tmp/xdg-runtime-${'$'}USER_UID" 2>/dev/null || true
             fi
