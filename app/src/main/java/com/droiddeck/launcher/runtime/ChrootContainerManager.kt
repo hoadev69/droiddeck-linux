@@ -36,8 +36,15 @@ object ChrootContainerManager {
         SessionPrefs.DE_KDE ->
             "if command -v startplasma-wayland >/dev/null 2>&1; then " +
                 "dbus-run-session -- startplasma-wayland || " +
-                "dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\"; " +
-                "elif command -v kwin_wayland >/dev/null 2>&1; then exec dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\"; " +
+                "dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\" || " +
+                "(unset MESA_LOADER_DRIVER_OVERRIDE LIBGL_KOPPER_DRI2 MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE; " +
+                "export KWIN_COMPOSE=Q QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; " +
+                "exec dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\"); " +
+                "elif command -v kwin_wayland >/dev/null 2>&1; then " +
+                "dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\" || " +
+                "(unset MESA_LOADER_DRIVER_OVERRIDE LIBGL_KOPPER_DRI2 MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE; " +
+                "export KWIN_COMPOSE=Q QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe; " +
+                "exec dbus-run-session -- kwin_wayland --socket wayland-1 --xwayland --exit-with-session=\"plasmashell\"); " +
                 "else exec startxfce4; fi"
         SessionPrefs.DE_LXQT ->
             "if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi; " +
@@ -99,9 +106,6 @@ object ChrootContainerManager {
             env["LIBGL_KOPPER_DRI2"] = "true"
             env["MESA_GL_VERSION_OVERRIDE"] = "4.6"
             env["MESA_GLSL_VERSION_OVERRIDE"] = "460"
-            if (TurnipProvisioner.isInstalled(context)) {
-                env["VK_ICD_FILENAMES"] = "/usr/share/droiddeck-vulkan/icd.json"
-            }
         } else if (isKde) {
             env["KWIN_COMPOSE"] = "Q"
             env["QT_QUICK_BACKEND"] = "software"
