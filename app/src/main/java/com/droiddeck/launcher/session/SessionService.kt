@@ -53,8 +53,10 @@ class SessionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                stopSession()
-                stopSelf()
+                Thread({
+                    stopSession()
+                    stopSelf()
+                }, "chroot-session-stop").start()
             }
             ACTION_START, null -> {
                 startForeground(NOTIFICATION_ID, buildNotification("Đang khởi chạy Linux Chroot..."))
@@ -77,9 +79,11 @@ class SessionService : Service() {
 
         workerThread = Thread({
             try {
+                var pulseDir: File? = null
                 if (SessionPrefs.audioUnixSocketEnabled(this)) {
                     val pa = PulseAudioComponent(this)
-                    val pulseSocket = File(runtimeDir, PulseAudioComponent.SOCKET_NAME)
+                    val pulseSocket = pa.socket()
+                    pulseDir = pulseSocket.parentFile
                     val relay = DirectAudioRelayComponent(pulseSocket, null)
                     parts.add(pa)
                     parts.add(relay)
@@ -96,7 +100,7 @@ class SessionService : Service() {
                     1,
                 )
 
-                val launched = ChrootContainerManager.startContainer(this, runtimeDir) { code, output ->
+                val launched = ChrootContainerManager.startContainer(this, runtimeDir, pulseDir) { code, output ->
                     Log.i(TAG, "Chroot exited with code=$code")
                     if (!SessionState.stopRequested && code != 0 && output.isNotEmpty()) {
                         SessionState.errorMessage = "Chroot thoát (mã $code): ${output.lines().lastOrNull().orEmpty()}"
@@ -123,6 +127,7 @@ class SessionService : Service() {
         }, "chroot-session-start").apply { start() }
     }
 
+    @Synchronized
     private fun stopSession() {
         SessionState.stopRequested = true
         SessionTerminal.clear()

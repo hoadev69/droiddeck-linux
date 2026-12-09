@@ -15,10 +15,6 @@ object ChrootContainerManager {
         private set
 
     @Volatile
-    var activeLoopDevice: String? = null
-        private set
-
-    @Volatile
     var activeProcess: Process? = null
         private set
 
@@ -56,7 +52,7 @@ object ChrootContainerManager {
             "DISPLAY" to ":0",
         )
         if (SessionPrefs.audioUnixSocketEnabled(context)) {
-            env["PULSE_SERVER"] = "unix:/tmp/droiddeck-runtime/PS0"
+            env["PULSE_SERVER"] = "unix:/tmp/droiddeck-pulse/PS0"
         }
         if (SessionPrefs.turnipZinkEnabled(context)) {
             env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
@@ -75,12 +71,14 @@ object ChrootContainerManager {
         context: Context,
         configuredPath: String,
         runtimeDir: File,
+        pulseDir: File?,
     ): File {
         val shmMb = SessionPrefs.shmSizeMb(context)
         val user = SessionPrefs.linuxUser(context)
         val deCmd = resolveDeCommand(context)
         val guestEnv = buildGuestEnvironment(context)
         val turnip = SessionPrefs.turnipZinkEnabled(context)
+        val waylandName = SessionState.waylandDisplay
 
         val script = File(workDir(context), "chroot-start.sh")
         script.writeText(
@@ -89,9 +87,11 @@ object ChrootContainerManager {
             set -e
             TARGET=${shellQuote(configuredPath)}
             RUNTIME_DIR=${shellQuote(runtimeDir.absolutePath)}
+            PULSE_DIR=${shellQuote(pulseDir?.absolutePath ?: "")}
             IMG_MNT=${shellQuote(IMG_MOUNT_DIR)}
             SHM_MB=$shmMb
             LINUX_USER=${shellQuote(user)}
+            WAYLAND_NAME=${shellQuote(waylandName)}
 
             is_mounted() {
                 grep -qF " ${'$'}1 " /proc/mounts 2>/dev/null
@@ -113,8 +113,21 @@ object ChrootContainerManager {
 
             ${if (turnip) "chmod 666 /dev/kgsl-3d0 2>/dev/null || true" else ""}
 
-            mkdir -p "${'$'}ROOTFS/proc" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/droiddeck-runtime"
-            chmod 1777 "${'$'}ROOTFS/tmp" 2>/dev/null || true
+            # Wait up to 5s for Wayland compositor socket and open permissions for non-root chroot user
+            i=0
+            while [ ! -S "${'$'}RUNTIME_DIR/${'$'}WAYLAND_NAME" ] && [ "${'$'}i" -lt 50 ]; do
+                sleep 0.1
+                i=${'$'}((i + 1))
+            done
+            chmod 0777 "${'$'}RUNTIME_DIR" 2>/dev/null || true
+            chmod 0777 "${'$'}RUNTIME_DIR/${'$'}WAYLAND_NAME" 2>/dev/null || true
+            if [ -n "${'$'}PULSE_DIR" ] && [ -d "${'$'}PULSE_DIR" ]; then
+                chmod 0777 "${'$'}PULSE_DIR" 2>/dev/null || true
+                chmod 0777 "${'$'}PULSE_DIR/PS0" 2>/dev/null || true
+            fi
+
+            mkdir -p "${'$'}ROOTFS/proc" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp/.X11-unix"
+            chmod 1777 "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/.X11-unix" 2>/dev/null || true
 
             is_mounted "${'$'}ROOTFS/proc" || mount -t proc proc "${'$'}ROOTFS/proc"
             is_mounted "${'$'}ROOTFS/sys" || mount -t sysfs sysfs "${'$'}ROOTFS/sys"
@@ -122,11 +135,16 @@ object ChrootContainerManager {
             is_mounted "${'$'}ROOTFS/dev/pts" || mount -t devpts -o gid=5,mode=620 devpts "${'$'}ROOTFS/dev/pts" 2>/dev/null || mount --bind /dev/pts "${'$'}ROOTFS/dev/pts"
             is_mounted "${'$'}ROOTFS/dev/shm" || mount -t tmpfs -o "size=${'$'}{SHM_MB}M,mode=1777" tmpfs "${'$'}ROOTFS/dev/shm"
             is_mounted "${'$'}ROOTFS/tmp/droiddeck-runtime" || mount --bind "${'$'}RUNTIME_DIR" "${'$'}ROOTFS/tmp/droiddeck-runtime"
+            if [ -n "${'$'}PULSE_DIR" ] && [ -d "${'$'}PULSE_DIR" ]; then
+                mkdir -p "${'$'}ROOTFS/tmp/droiddeck-pulse"
+                is_mounted "${'$'}ROOTFS/tmp/droiddeck-pulse" || mount --bind "${'$'}PULSE_DIR" "${'$'}ROOTFS/tmp/droiddeck-pulse"
+            fi
 
             SU_BIN="/bin/su"
             [ -x "${'$'}ROOTFS/bin/su" ] || SU_BIN="/usr/bin/su"
 
-            GUEST_CMD="export $guestEnv; $deCmd"
+            XWAYLAND_BOOT="if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi"
+            GUEST_CMD="export $guestEnv; ${'$'}XWAYLAND_BOOT; $deCmd"
             exec chroot "${'$'}ROOTFS" "${'$'}SU_BIN" - "${'$'}LINUX_USER" -c "${'$'}GUEST_CMD"
             """.trimIndent() + "\n",
         )
@@ -158,7 +176,7 @@ object ChrootContainerManager {
                 fi
             done
 
-            for mp in "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/proc"; do
+            for mp in "${'$'}ROOTFS/tmp/droiddeck-pulse" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/proc"; do
                 if grep -qF " ${'$'}mp " /proc/mounts 2>/dev/null; then
                     umount -lf "${'$'}mp" 2>/dev/null || true
                 fi
@@ -180,6 +198,7 @@ object ChrootContainerManager {
     fun startContainer(
         context: Context,
         runtimeDir: File,
+        pulseDir: File?,
         onExit: (Int, String) -> Unit,
     ): Boolean {
         val configuredPath = SessionPrefs.rootfsPath(context)
@@ -198,7 +217,7 @@ object ChrootContainerManager {
         }
         activeRootfsMount = if (kind == "IMG") IMG_MOUNT_DIR else configuredPath
 
-        val startScript = writeStartScript(context, configuredPath, runtimeDir)
+        val startScript = writeStartScript(context, configuredPath, runtimeDir, pulseDir)
         val su = RootShellExecutor.findSuBinary()
         val process = try {
             ProcessBuilder(su, "-c", "sh ${shellQuote(startScript.absolutePath)}")
@@ -227,7 +246,6 @@ object ChrootContainerManager {
         val configuredPath = SessionPrefs.rootfsPath(context)
         val targetMount = activeRootfsMount ?: if (configuredPath.endsWith(".img")) IMG_MOUNT_DIR else configuredPath
         activeRootfsMount = null
-        activeLoopDevice = null
 
         val stopScript = writeStopScript(context, targetMount)
         return RootShellExecutor.exec("sh ${shellQuote(stopScript.absolutePath)}", timeoutMs = 15_000L)

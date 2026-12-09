@@ -77,10 +77,12 @@ fun ChrootSettingsScreen(
     val scope = rememberCoroutineScope()
 
     var rootfsPath by remember { mutableStateOf(SessionPrefs.rootfsPath(context)) }
-    if (externalRootfsPath != null && externalRootfsPath != rootfsPath) {
-        rootfsPath = externalRootfsPath
-        SessionPrefs.setRootfsPath(context, externalRootfsPath)
-        onExternalPathConsumed()
+    androidx.compose.runtime.LaunchedEffect(externalRootfsPath) {
+        if (externalRootfsPath != null && externalRootfsPath != rootfsPath) {
+            rootfsPath = externalRootfsPath
+            SessionPrefs.setRootfsPath(context, externalRootfsPath)
+            onExternalPathConsumed()
+        }
     }
 
     var linuxUser by remember { mutableStateOf(SessionPrefs.linuxUser(context)) }
