@@ -274,12 +274,14 @@ object ChrootContainerManager {
 
             GPU_FALLBACK=""
             ${if (turnip) """
-            if [ ! -e /dev/kgsl-3d0 ]; then
-                GPU_FALLBACK="unset MESA_LOADER_DRIVER_OVERRIDE LIBGL_KOPPER_DRI2 MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE VK_ICD_FILENAMES; export KWIN_COMPOSE=Q QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe;"
+            RENDER_NODE=""
+            for node in /dev/dri/renderD0 /dev/dri/renderD307 /dev/dri/renderD*; do
+                if [ -c "${'$'}node" ]; then RENDER_NODE="${'$'}node"; break; fi
+            done
+            if [ ! -e /dev/kgsl-3d0 ] || [ -z "${'$'}RENDER_NODE" ]; then
+                GPU_FALLBACK="unset MESA_LOADER_DRIVER_OVERRIDE LIBGL_KOPPER_DRI2 MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE; export KWIN_COMPOSE=Q QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe;"
             else
-                for node in /dev/dri/renderD0 /dev/dri/renderD307 /dev/dri/renderD*; do
-                    if [ -c "${'$'}node" ]; then GPU_FALLBACK="export KWIN_RENDER_NODES=${'$'}node;"; break; fi
-                done
+                GPU_FALLBACK="export KWIN_RENDER_NODES=${'$'}RENDER_NODE;"
             fi
             """.trimIndent() else ""}
 
