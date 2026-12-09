@@ -156,9 +156,11 @@ class SessionService : Service() {
                 var pulseDir: File? = null
                 if (SessionPrefs.audioUnixSocketEnabled(this)) {
                     val pa = PulseAudioComponent(this)
+                    pa.attach(this)
                     val pulseSocket = pa.socket()
                     pulseDir = pulseSocket.parentFile
                     val relay = DirectAudioRelayComponent(pulseSocket, null)
+                    relay.attach(this)
                     parts.add(pa)
                     parts.add(relay)
                     pa.start()
@@ -204,6 +206,9 @@ class SessionService : Service() {
     @Synchronized
     private fun stopSession() {
         SessionState.stopRequested = true
+        SessionState.running = false
+        SessionState.starting = false
+        SessionState.installing = false
         SessionTerminal.clear()
         runCatching { ChrootContainerManager.stopContainer(this) }
             .onFailure { Log.w(TAG, "chroot stop failed", it) }
