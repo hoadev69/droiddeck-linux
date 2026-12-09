@@ -19,6 +19,7 @@ object SessionState {
     @Volatile var stopRequested = false
     var firstFrameSeen by mutableStateOf(false)
     var statusMessage by mutableStateOf("")
+    var logTail by mutableStateOf("")
     var errorMessage by mutableStateOf<String?>(null)
     @Volatile var guestPid = -1
     @Volatile var logDirectory: File? = null
@@ -43,5 +44,6 @@ object SessionState {
         firstFrameSeen = false
         guestPid = -1
         statusMessage = ""
+        logTail = ""
     }
 }

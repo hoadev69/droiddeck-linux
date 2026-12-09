@@ -351,11 +351,23 @@ private fun DisplayOverlay(
                         }
                     }
                 } else {
-                    Text(
-                        text = SessionState.statusMessage.ifEmpty { "Đang khởi động Linux Desktop..." },
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = SessionState.statusMessage.ifEmpty { "Đang khởi động Linux Desktop..." },
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (SessionState.logTail.isNotBlank()) {
+                            Text(
+                                text = SessionState.logTail,
+                                color = Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
             }
         }

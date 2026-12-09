@@ -355,7 +355,10 @@ object ChrootContainerManager {
                             logWriter.flush()
                             if (tail.size >= 30) tail.removeFirst()
                             tail.addLast(line)
-                            if (line.isNotBlank()) SessionState.statusMessage = line.take(120)
+                            if (line.isNotBlank()) {
+                                SessionState.statusMessage = line.take(120)
+                                SessionState.logTail = tail.filter { it.isNotBlank() }.takeLast(8).joinToString("\n")
+                            }
                         }
                     }
                 }
