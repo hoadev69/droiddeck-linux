@@ -34,38 +34,69 @@ object ChrootContainerManager {
 
     private fun resolveDeCommand(context: Context): String = when (SessionPrefs.desktopEnv(context)) {
         SessionPrefs.DE_KDE ->
-            "if command -v startplasma-wayland >/dev/null 2>&1; then exec dbus-run-session startplasma-wayland; elif command -v kwin_wayland >/dev/null 2>&1; then exec kwin_wayland --xwayland; else exec startxfce4; fi"
-        SessionPrefs.DE_LXQT -> "if command -v dbus-launch >/dev/null 2>&1; then exec dbus-launch --exit-with-session startlxqt; else exec startlxqt; fi"
-        SessionPrefs.DE_CUSTOM -> SessionPrefs.customDeCommand(context)
-        else -> "if command -v dbus-launch >/dev/null 2>&1; then exec dbus-launch --exit-with-session startxfce4; else exec startxfce4; fi"
+            "if command -v startplasma-wayland >/dev/null 2>&1; then " +
+                "if command -v dbus-run-session >/dev/null 2>&1; then exec dbus-run-session -- startplasma-wayland; else exec startplasma-wayland; fi; " +
+                "elif command -v kwin_wayland >/dev/null 2>&1; then exec kwin_wayland --xwayland; " +
+                "else exec startxfce4; fi"
+        SessionPrefs.DE_LXQT ->
+            "if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi; " +
+                "if command -v dbus-launch >/dev/null 2>&1; then exec dbus-launch --exit-with-session startlxqt; else exec startlxqt; fi"
+        SessionPrefs.DE_CUSTOM ->
+            "if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi; " +
+                SessionPrefs.customDeCommand(context)
+        else ->
+            "if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi; " +
+                "if command -v dbus-launch >/dev/null 2>&1; then exec dbus-launch --exit-with-session startxfce4; else exec startxfce4; fi"
     }
 
     private fun buildGuestEnvironment(context: Context): String {
         val user = SessionPrefs.linuxUser(context)
         val home = if (user == "root") "/root" else "/home/$user"
+        val isKde = SessionPrefs.desktopEnv(context) == SessionPrefs.DE_KDE
         val env = linkedMapOf(
             "HOME" to home,
             "USER" to user,
             "LOGNAME" to user,
             "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "SHELL" to "/bin/bash",
             "TERM" to "xterm-256color",
             "XDG_RUNTIME_DIR" to "/tmp/droiddeck-runtime",
             "WAYLAND_DISPLAY" to SessionState.waylandDisplay,
             "DISPLAY" to ":0",
         )
+        if (isKde) {
+            env["XDG_SESSION_TYPE"] = "wayland"
+            env["XDG_CURRENT_DESKTOP"] = "KDE"
+            env["XDG_SESSION_DESKTOP"] = "KDE"
+            env["DESKTOP_SESSION"] = "plasma"
+            env["KDE_FULL_SESSION"] = "true"
+            env["KDE_SESSION_VERSION"] = "6"
+            env["KDE_APPLICATIONS_AS_SCOPE"] = "0"
+            env["QT_QPA_PLATFORM"] = "wayland;xcb"
+            env["GDK_BACKEND"] = "wayland,x11"
+            env["SDL_VIDEODRIVER"] = "wayland,x11"
+            env["KWIN_USE_OVERLAYS"] = "0"
+            env["QTWEBENGINE_DISABLE_SANDBOX"] = "1"
+        }
         if (SessionPrefs.audioUnixSocketEnabled(context)) {
             env["PULSE_SERVER"] = "unix:/tmp/droiddeck-pulse/PS0"
         }
         if (SessionPrefs.turnipZinkEnabled(context)) {
+            env["KWIN_COMPOSE"] = "O2"
             env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
             env["GALLIUM_DRIVER"] = "zink"
+            env["GALLIUM_THREAD"] = "0"
+            env["LIBGL_KOPPER_DRI2"] = "true"
             env["MESA_GL_VERSION_OVERRIDE"] = "4.6"
             env["MESA_GLSL_VERSION_OVERRIDE"] = "460"
-            if (TurnipProvisioner.isInstalled(context) &&
-                File(TurnipProvisioner.linuxVulkanDir(context), "icd.json").isFile
-            ) {
+            if (TurnipProvisioner.isInstalled(context)) {
                 env["VK_ICD_FILENAMES"] = "/usr/share/droiddeck-vulkan/icd.json"
             }
+        } else if (isKde) {
+            env["KWIN_COMPOSE"] = "Q"
+            env["QT_QUICK_BACKEND"] = "software"
+            env["LIBGL_ALWAYS_SOFTWARE"] = "1"
+            env["GALLIUM_DRIVER"] = "llvmpipe"
         }
         if (!SessionPrefs.mitShmEnabled(context)) {
             env["QT_X11_NO_MITSHM"] = "1"
@@ -82,14 +113,13 @@ object ChrootContainerManager {
     ): File {
         val shmMb = SessionPrefs.shmSizeMb(context)
         val user = SessionPrefs.linuxUser(context)
+        val userHome = if (user == "root") "/root" else "/home/$user"
         val deCmd = resolveDeCommand(context)
         val guestEnv = buildGuestEnvironment(context)
         val turnip = SessionPrefs.turnipZinkEnabled(context)
         val vulkanDir = if (turnip && TurnipProvisioner.isInstalled(context)) {
             TurnipProvisioner.linuxVulkanDir(context).absolutePath
-        } else {
-            ""
-        }
+        } else ""
         val waylandName = SessionState.waylandDisplay
 
         val script = File(workDir(context), "chroot-start.sh")
@@ -104,6 +134,7 @@ object ChrootContainerManager {
             IMG_MNT=${shellQuote(IMG_MOUNT_DIR)}
             SHM_MB=$shmMb
             LINUX_USER=${shellQuote(user)}
+            USER_HOME=${shellQuote(userHome)}
             WAYLAND_NAME=${shellQuote(waylandName)}
 
             is_mounted() {
@@ -139,8 +170,8 @@ object ChrootContainerManager {
                 chmod 0777 "${'$'}PULSE_DIR/PS0" 2>/dev/null || true
             fi
 
-            mkdir -p "${'$'}ROOTFS/proc" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp/.X11-unix"
-            chmod 1777 "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/.X11-unix" 2>/dev/null || true
+            mkdir -p "${'$'}ROOTFS/proc" "${'$'}ROOTFS/sys" "${'$'}ROOTFS/dev" "${'$'}ROOTFS/dev/pts" "${'$'}ROOTFS/dev/shm" "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/droiddeck-runtime" "${'$'}ROOTFS/tmp/.X11-unix" "${'$'}ROOTFS/tmp/.ICE-unix"
+            chmod 1777 "${'$'}ROOTFS/tmp" "${'$'}ROOTFS/tmp/.X11-unix" "${'$'}ROOTFS/tmp/.ICE-unix" 2>/dev/null || true
 
             is_mounted "${'$'}ROOTFS/proc" || mount -t proc proc "${'$'}ROOTFS/proc"
             is_mounted "${'$'}ROOTFS/sys" || mount -t sysfs sysfs "${'$'}ROOTFS/sys"
@@ -157,15 +188,18 @@ object ChrootContainerManager {
                 is_mounted "${'$'}ROOTFS/usr/share/droiddeck-vulkan" || mount --bind "${'$'}VULKAN_DIR" "${'$'}ROOTFS/usr/share/droiddeck-vulkan"
             fi
 
-            if [ "${'$'}LINUX_USER" != "root" ] && [ -f "${'$'}ROOTFS/etc/passwd" ] && ! grep -q "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd"; then
+            if [ "${'$'}LINUX_USER" != "root" ] && ! grep -q "^${'$'}{LINUX_USER}:" "${'$'}ROOTFS/etc/passwd" 2>/dev/null; then
                 chroot "${'$'}ROOTFS" useradd -m -s /bin/bash "${'$'}LINUX_USER" 2>/dev/null || true
+            fi
+            mkdir -p "${'$'}ROOTFS${'$'}USER_HOME"
+            if [ "${'$'}LINUX_USER" != "root" ]; then
+                chroot "${'$'}ROOTFS" chown -R "${'$'}LINUX_USER:${'$'}LINUX_USER" "${'$'}USER_HOME" 2>/dev/null || true
             fi
 
             SU_BIN="/bin/su"
             [ -x "${'$'}ROOTFS/bin/su" ] || SU_BIN="/usr/bin/su"
 
-            XWAYLAND_BOOT="if command -v Xwayland >/dev/null 2>&1 && [ ! -S /tmp/.X11-unix/X0 ]; then Xwayland :0 -nolisten tcp >/tmp/xwayland.log 2>&1 & sleep 0.6; fi"
-            GUEST_CMD="export $guestEnv; ${'$'}XWAYLAND_BOOT; $deCmd"
+            GUEST_CMD="export $guestEnv; $deCmd"
             exec chroot "${'$'}ROOTFS" "${'$'}SU_BIN" - "${'$'}LINUX_USER" -c "${'$'}GUEST_CMD"
             """.trimIndent() + "\n",
         )
@@ -250,11 +284,25 @@ object ChrootContainerManager {
             return false
         }
         activeProcess = process
+        val logFile = File(context.filesDir, "logs/chroot.log").apply { parentFile?.mkdirs() }
         Thread({
-            val output = runCatching { process.inputStream.bufferedReader().readText() }.getOrDefault("")
+            val tail = ArrayDeque<String>(30)
+            runCatching {
+                logFile.outputStream().bufferedWriter().use { logWriter ->
+                    process.inputStream.bufferedReader().useLines { lines ->
+                        lines.forEach { line ->
+                            logWriter.appendLine(line)
+                            logWriter.flush()
+                            if (tail.size >= 30) tail.removeFirst()
+                            tail.addLast(line)
+                            if (line.isNotBlank()) SessionState.statusMessage = line.take(120)
+                        }
+                    }
+                }
+            }
             val code = runCatching { process.waitFor() }.getOrDefault(-1)
             activeProcess = null
-            onExit(code, output.trim())
+            onExit(code, tail.joinToString("\n").trim())
         }, "chroot-proc-wait").start()
         return true
     }

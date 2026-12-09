@@ -69,8 +69,11 @@ class SessionActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var clipboard: SessionClipboard
     private var activeSurface: android.view.Surface? = null
 
+    private val firstFrameCallback = Runnable { SessionState.firstFrameSeen = true }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WaylandCompositor.setFirstFrameListener(firstFrameCallback)
         textInput = SessionTextInput(this) { hasWindowFocus() }
         clipboard = SessionClipboard(this) { hasWindowFocus() }
         clipboard.start()
@@ -302,7 +305,7 @@ private fun DisplayOverlay(
                 AndroidView(factory = terminalFactory, modifier = Modifier.fillMaxSize())
             }
         }
-        if (!SessionState.running && !showTerminal) {
+        if ((!SessionState.firstFrameSeen || SessionState.errorMessage != null) && !showTerminal) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -310,7 +313,14 @@ private fun DisplayOverlay(
                     .background(Color.Black.copy(alpha = 0.78f))
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
-                if (SessionState.installing) {
+                val err = SessionState.errorMessage
+                if (err != null) {
+                    Text(
+                        text = err,
+                        color = Color(0xFFFF8A80),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else if (SessionState.installing) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -332,7 +342,7 @@ private fun DisplayOverlay(
                     }
                 } else {
                     Text(
-                        text = SessionState.statusMessage.ifEmpty { "Đang kết nối hiển thị Wayland/X11..." },
+                        text = SessionState.statusMessage.ifEmpty { "Đang khởi động Linux Desktop..." },
                         color = Color.White,
                         style = MaterialTheme.typography.bodyMedium,
                     )
